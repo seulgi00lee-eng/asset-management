@@ -642,7 +642,7 @@ tfoot td{padding:10px 18px;font-weight:700;background:var(--cream2);border-top:2
         <div id="approvalBanner" style="display:none;margin-bottom:16px"></div>
 
         <!-- KPI 카드 -->
-        <!-- 지역별 비용 입력 (LMS·캡스·청소용역·청소용품) -->
+        <!-- 지역별 비용 입력 (캡스·청소용역·청소용품·정수기) -->
         <div class="sec" style="margin-bottom:12px" id="regionCostSec">
           <div class="sec-hd">
             <div class="sec-t">지역별 비용 입력
@@ -671,11 +671,12 @@ tfoot td{padding:10px 18px;font-weight:700;background:var(--cream2);border-top:2
           </div>
 
           <div style="padding:12px 16px">
-            <div style="display:grid;grid-template-columns:120px 1fr 1fr 1fr 32px;gap:8px;margin-bottom:6px">
+            <div style="display:grid;grid-template-columns:120px 1fr 1fr 1fr 1fr 32px;gap:8px;margin-bottom:6px">
               <div style="font-size:9px;letter-spacing:1px;color:var(--text3);padding:4px 0">지역</div>
               <div style="font-size:9px;letter-spacing:1px;color:var(--text3);text-align:right;padding:4px 0">캡스 (원)</div>
               <div style="font-size:9px;letter-spacing:1px;color:var(--text3);text-align:right;padding:4px 0">청소용역 (원)</div>
               <div style="font-size:9px;letter-spacing:1px;color:var(--text3);text-align:right;padding:4px 0">청소용품 (원)</div>
+              <div style="font-size:9px;letter-spacing:1px;color:var(--text3);text-align:right;padding:4px 0">정수기 (원)</div>
               <div></div>
             </div>
             <div id="regionCostRows"></div>
@@ -2659,7 +2660,7 @@ function toggleScopeBox(id){
 
 async function runCostCalc(){
   // ── 고정 분류 컬럼 8개 ──
-  const FIXED_CATS = ['복합기','잉크젯','공기청정기','LMS','캡스','청소용역','청소용품'];
+  const FIXED_CATS = ['복합기','잉크젯','LMS','캡스','청소용역','청소용품','정수기'];
 
   // ── 기준월 = 마감월(출금월) · 대상 사용월 = 마감월 − 1개월 ──
   const baseYM  = getCostBaseYM();      // 마감월(출금월)
@@ -2768,9 +2769,9 @@ async function runCostCalc(){
     const kwanList = rawKwan.split(/[,，\s]+/).map(k=>k.trim()).filter(Boolean);
     const splitAmt = kwanList.length > 0 ? amt / kwanList.length : amt;
 
-    // 분류 정규화 — 렌탈자산에서는 복합기·잉크젯·공기청정기·정수기만 배분
-    // LMS·캡스·청소용역·청소용품은 지역별 입력으로만 반영
-    const RENTAL_ONLY_CATS = ['복합기','잉크젯','공기청정기'];
+    // 분류 정규화 — 렌탈자산에서는 복합기·잉크젯만 배분 (공기청정기 배분 제외, 2026-11)
+    // LMS·캡스·청소용역·청소용품·정수기는 지역별 입력으로만 반영
+    const RENTAL_ONLY_CATS = ['복합기','잉크젯'];
     const rawCat = String(row['분류']||'').trim();
     const matchedCat = RENTAL_ONLY_CATS.find(c => rawCat.includes(c) || c.includes(rawCat));
     if(!matchedCat) return; // LMS·캡스·청소용역·청소용품 등은 건너뜀
@@ -2801,7 +2802,7 @@ async function runCostCalc(){
     totalAmt += amt;
   });
 
-  // ── 지역별 비용 합산 (캡스·청소용역·청소용품) → 지역 공통 행으로 표시 ──
+  // ── 지역별 비용 합산 (캡스·청소용역·청소용품·정수기) → 지역 공통 행으로 표시 ──
   regionCostData.forEach(d => {
     if(!d.region) return;
     const regionKey = `[${d.region}]공통`;  // 예: "[수내]공통"
@@ -3069,7 +3070,7 @@ function renderCostSummaryFiltered() {
   const fmtN = n => Math.round(Number(n)).toLocaleString('ko-KR');
   const TD  = (txt, opts='') => `<td style="padding:8px 10px;white-space:nowrap;font-size:11px;${opts}">${txt}</td>`;
   const TDN = (n) => `<td style="padding:8px 10px;text-align:right;font-family:var(--mono);font-size:10px;white-space:nowrap">${n>0?fmtN(n):'—'}</td>`;
-  const CATS = ['복합기','잉크젯','공기청정기','LMS','캡스','청소용역','청소용품'];
+  const CATS = ['복합기','잉크젯','LMS','캡스','청소용역','청소용품','정수기'];
   const COLORS = ['#1a1a1a','#3a6a3a','#c8a96e','#6a5a8a','#2a6a6a','#8a2a2a'];
   const total = filtered.reduce((s,d) => s + d.총비용, 0);
 
@@ -3485,7 +3486,7 @@ function renderCostDetail(){
 
 function exportCostExcel(){
   if(!costResult.length){showToast('먼저 배분 계산을 실행해 주세요');return;}
-  const FIXED_CATS = ['복합기','잉크젯','공기청정기','LMS','캡스','청소용역','청소용품'];
+  const FIXED_CATS = ['복합기','잉크젯','LMS','캡스','청소용역','청소용품','정수기'];
   const now = new Date();
   const period = `${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}`;
   const wb = XLSX.utils.book_new();
@@ -6977,7 +6978,7 @@ const REGION_FILE_PROMPT = `이 거래명세서(청구서)를 분석해서 아�
 [
   {
     "업체명": "업체명",
-    "품목": "LMS 또는 캡스 또는 청소용역 또는 청소용품 중 하나로만 분류",
+    "품목": "LMS 또는 캡스 또는 청소용역 또는 청소용품 또는 정수기 중 하나로만 분류",
     "금액": 숫자(반드시 VAT포함 최종금액 원단위 숫자만. 계산규칙: ①행별 합계금액 있으면 그 값 사용 ②없으면 공급가액+세액 합산 ③세액 없으면 공급가액×1.1 ④절대 공급가액만 사용 금지),
     "지역": "지역명(예:수내,광교,정자,이매,영통. 없으면 빈문자열)",
     "건물명": "설치건물명(예:수내동빌딩,다운타운빌딩. 없으면 빈문자열)",
@@ -6987,12 +6988,13 @@ const REGION_FILE_PROMPT = `이 거래명세서(청구서)를 분석해서 아�
   }
 ]
 
-품목분류 규칙 (반드시 아래 4가지 중 하나로만 분류):
+품목분류 규칙 (반드시 아래 5가지 중 하나로만 분류):
 - LMS: 학습관리시스템, LMS, 수익코드별청구, 관코드별청구
 - 캡스: 보안, CCTV, 경비, 방범, 캡스
 - 청소용역: 청소, 환경미화, 클리닝, 용역, 스터디카페, 카페, 시설관리, 건물관리, 미화
   ※ 품목명이 캠퍼스명(예:광교SK,광교해링턴,수내동,정자동 등)이고 청소/관리 관련 업체면 청소용역으로 분류
 - 청소용품: 소모품, 세제, 비품, 용품
+- 정수기: 정수기, 냉온수기, 생수, 워터, 필터교체
 
 지역 추출 규칙:
 - 품목명 또는 건물명에서 지역 추출 (광교SK→광교, 광교해링턴→광교, 수내동빌딩→수내)
@@ -7018,12 +7020,13 @@ function downloadRegionTemplate() {
     ['클린업','청소용역',330000,'수내','수내동빌딩','3층','101','3개층 합산'],
     ['LMS코리아','LMS',55000,'광교','광교빌딩','5층','301',''],
     ['문구나라','청소용품',22000,'수내','','','','소모품'],
+    ['청호나이스','정수기',33000,'수내','수내동빌딩','3층','101',''],
   ];
   const wsData = [
     ['📋 비용 관별 배분 — 파일 자동입력 템플릿'],
     [],
     ['※ 작성 안내'],
-    ['  · 품목: LMS / 캡스 / 청소용역 / 청소용품 중 하나만 입력'],
+    ['  · 품목: LMS / 캡스 / 청소용역 / 청소용품 / 정수기 중 하나만 입력'],
     ['  · 금액: VAT포함 최종금액 (숫자만, 원단위)'],
     ['  · 관코드: 숫자 3자리 (예: 101, 224, 301)'],
     ['  · 지역/건물명/층수: 없으면 빈칸'],
@@ -7059,6 +7062,7 @@ function downloadRegionTemplate() {
     ['캡스','보안, CCTV, 경비, 방범, 캡스'],
     ['청소용역','청소, 환경미화, 클리닝, 용역'],
     ['청소용품','소모품, 세제, 비품, 용품'],
+    ['정수기','정수기, 냉온수기, 생수, 필터교체'],
   ];
   const wsGuide = XLSX.utils.aoa_to_sheet(guideData);
   wsGuide['!cols'] = [{wch:14},{wch:36}];
@@ -7123,7 +7127,7 @@ async function handleRegionFiles(files) {
 
 // 추출 결과 미리보기 팝업
 function showRegionPreview(extracted) {
-  const CATS = ['LMS','캡스','청소용역','청소용품'];
+  const CATS = ['LMS','캡스','청소용역','청소용품','정수기'];
   // CAMPUS_ROWS 없으면 기존 regionCostData 지역 + 기본 지역 목록 사용
   const campusRegions = [...new Set(CAMPUS_ROWS.map(c=>c['지역']).filter(Boolean))].sort();
   const existingRegions = [...new Set(regionCostData.map(r=>r.region).filter(Boolean))];
@@ -7245,7 +7249,7 @@ function confirmRegionPreview() {
 
     let row = regionCostData.find(r => r.region === resolvedRegion);
     if(!row) {
-      row = { region: resolvedRegion, LMS:0, 캡스:0, 청소용역:0, 청소용품:0 };
+      row = { region: resolvedRegion, LMS:0, 캡스:0, 청소용역:0, 청소용품:0, 정수기:0 };
       regionCostData.push(row);
     }
     row[cat] = (row[cat]||0) + amt;
@@ -7333,7 +7337,7 @@ async function parseLMSExcel(file) {
     const ws = wb.Sheets[wb.SheetNames[0]];
     const rows = XLSX.utils.sheet_to_json(ws, { header:1, defval:'' });
 
-    const VALID_CATS = ['LMS','캡스','청소용역','청소용품'];
+    const VALID_CATS = ['LMS','캡스','청소용역','청소용품','정수기'];
     const ym = getCurYearMonth();
 
     // ── 헤더행 자동 탐지 (품목·금액·관코드 컬럼을 이름으로 매핑 — 열 순서 바뀌어도 안전) ──
@@ -7362,7 +7366,7 @@ async function parseLMSExcel(file) {
     }
 
     const entries = Object.entries(agg);
-    if(!entries.length){ showToast('❌ 반영할 항목이 없습니다 — 품목(LMS/캡스/청소용역/청소용품)·금액·관코드를 확인하세요'); return []; }
+    if(!entries.length){ showToast('❌ 반영할 항목이 없습니다 — 품목(LMS/캡스/청소용역/청소용품/정수기)·금액·관코드를 확인하세요'); return []; }
 
     const total   = entries.reduce((s,[,v])=>s+v, 0);
     const kwanSet = new Set(entries.map(([k])=>k.split('|')[0]));
@@ -7439,9 +7443,9 @@ async function readExcelText(file) {
   }
 }
 
-// ── 지역별 비용 (캡스·청소용역·청소용품) ═══════════════════════
-const REGION_CATS = ['캡스','청소용역','청소용품'];
-let regionCostData = []; // [{ region, 캡스, 청소용역, 청소용품 }]
+// ── 지역별 비용 (캡스·청소용역·청소용품·정수기) ═══════════════════════
+const REGION_CATS = ['캡스','청소용역','청소용품','정수기'];
+let regionCostData = []; // [{ region, 캡스, 청소용역, 청소용품, 정수기 }]
 
 async function loadRegionCosts() {
   try {
@@ -7455,6 +7459,7 @@ async function loadRegionCosts() {
       캡스: r['캡스']||0,
       청소용역: r['청소용역']||0,
       청소용품: r['청소용품']||0,
+      정수기: r['정수기']||0,
     }));
   } catch(e) {
     // 테이블 없으면 빈 배열 유지
@@ -7483,7 +7488,7 @@ function renderRegionCostRows() {
   const regionOpts = regions.map(r=>`<option value="${r}">${r}</option>`).join('');
 
   container.innerHTML = regionCostData.map((d,i) => `
-    <div style="display:grid;grid-template-columns:120px 1fr 1fr 1fr 32px;gap:8px;margin-bottom:6px;align-items:center" id="rcrow-${i}">
+    <div style="display:grid;grid-template-columns:120px 1fr 1fr 1fr 1fr 32px;gap:8px;margin-bottom:6px;align-items:center" id="rcrow-${i}">
       <select onchange="regionCostData[${i}].region=this.value"
         style="border:1px solid var(--border);padding:7px 8px;font-size:12px;font-family:var(--font);background:var(--cream2);outline:none">
         <option value="">지역 선택</option>
@@ -7507,7 +7512,7 @@ function renderRegionCostRows() {
 }
 
 function addRegionCostRow() {
-  regionCostData.push({ region:'', LMS:0, 캡스:0, 청소용역:0, 청소용품:0 });
+  regionCostData.push({ region:'', LMS:0, 캡스:0, 청소용역:0, 청소용품:0, 정수기:0 });
   renderRegionCostRows();
   // 포커스
   setTimeout(() => {
@@ -7573,6 +7578,7 @@ async function loadDraftCost() {
       캡스: Number(d.캡스) || 0,
       청소용역: Number(d.청소용역) || 0,
       청소용품: Number(d.청소용품) || 0,
+      정수기: Number(d.정수기) || 0,
     }));
     renderRegionCostRows();
     showToast(`📂 불러오기 완료 — ${regionCostData.length}개 지역 (${draft.year_month} 기준, ${savedAt} 저장)`);
@@ -7602,7 +7608,7 @@ async function saveRegionCosts() {
     await _supa.from('cost_region').delete().eq('year_month', ym);
     const inserts = valid.map(d => ({
       year_month: ym, 지역: d.region,
-      lms: d.LMS||0, 캡스: d.캡스||0, 청소용역: d.청소용역||0, 청소용품: d.청소용품||0
+      lms: d.LMS||0, 캡스: d.캡스||0, 청소용역: d.청소용역||0, 청소용품: d.청소용품||0, 정수기: d.정수기||0
     }));
     const { error } = await _supa.from('cost_region').insert(inserts);
     if(error) throw error;
@@ -8328,7 +8334,7 @@ document.addEventListener('click',e=>{if(!e.target.closest('#notifPanel')&&!e.ta
 
 // ── 테스트 모드: true이면 월 마감 시 메일 발송 안 함 (false = 담당자 메일 발송 ON) ──
 const COST_MAIL_TEST_MODE = false;
-const FIXED_CATS_HIST = ['복합기','잉크젯','공기청정기','LMS','캡스','청소용역','청소용품'];
+const FIXED_CATS_HIST = ['복합기','잉크젯','공기청정기','LMS','캡스','청소용역','청소용품','정수기'];
 let costHistoryData = [];
 let assetMoveData = [];
 
