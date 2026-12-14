@@ -169,6 +169,7 @@ tfoot td{padding:10px 18px;font-weight:700;background:var(--cream2);border-top:2
 .tg-intangible{color:#92400e;border-color:#fcd34d;background:#fef3c7}
 .tg-rental{color:#991b1b;border-color:#fca5a5;background:#fee2e2}
 .tg-insurance{color:#9d174d;border-color:#fbcfe8;background:#fce7f3}
+.tg-domain{color:#1e40af;border-color:#bfdbfe;background:#dbeafe}
 .tg-ok{color:#065f46;border-color:#a7f3d0;background:#d1fae5}
 .tg-warn{color:#92400e;border-color:#fcd34d;background:#fef3c7}
 .tg-danger{color:#991b1b;border-color:#fca5a5;background:#fee2e2}
@@ -359,6 +360,7 @@ tfoot td{padding:10px 18px;font-weight:700;background:var(--cream2);border-top:2
       <div class="nav-item" data-p="intangible" onclick="go('intangible')"><span class="nav-ico">▫</span>무형자산<span class="nav-bd nb-g" id="nb-intangible" style="display:none"></span></div>
       <div class="nav-item" data-p="rental" onclick="go('rental')"><span class="nav-ico">▫</span>렌탈자산<span class="nav-bd nb-r" id="nb-rental" style="display:none"></span></div>
       <div class="nav-item" data-p="insurance" onclick="go('insurance')"><span class="nav-ico">▫</span>보험<span class="nav-bd nb-r" id="nb-insurance" style="display:none"></span></div>
+      <div class="nav-item" data-p="domain" onclick="go('domain')"><span class="nav-ico">▫</span>도메인<span class="nav-bd nb-r" id="nb-domain" style="display:none"></span></div>
       <div class="nav-sec" style="margin-top:10px">이력 관리</div>
       <div class="nav-item" data-p="history" onclick="go('history')"><span class="nav-ico">▫</span>이동·변경 이력<span class="nav-bd nb-n" id="nb-history" style="display:none"></span></div>
       <div class="nav-sec" style="margin-top:10px">비용 관리</div>
@@ -536,7 +538,7 @@ tfoot td{padding:10px 18px;font-weight:700;background:var(--cream2);border-top:2
         <div class="ph">
           <div><div class="ph-ey" id="aEy"></div><div class="ph-t" id="aT"></div><div class="ph-s" id="aS"></div><div class="ph-rule"></div></div>
           <div class="ph-acts">
-            <button class="btn btn-ghost btn-sm" onclick="openBulk()">🏷️ QR 일괄출력</button>
+            <button id="btnBulkQR" class="btn btn-ghost btn-sm" onclick="openBulk()">🏷️ QR 일괄출력</button>
             <button class="btn btn-ghost btn-sm" onclick="openExcelUpload()">📥 엑셀 업로드</button>
             <button class="btn btn-ghost btn-sm" onclick="downloadAssetExcel()">📤 엑셀 다운로드</button>
             <button id="btnShowReturned" class="btn btn-ghost btn-sm" onclick="toggleReturnedAssets()" style="color:#6b7280;border-color:#d1d5db">반납 자산 보기</button>
@@ -1767,6 +1769,10 @@ const SAMPLE={
     rows:[]},
   insurance:{label:'보험',tc:'tg-insurance',icon:'🛡️',color:'#0a4a5a',dbTable:'insurance',
     headers:['no','보험사','종류','증권번호','mu_code','보험료','계약시작일','만기일','지역','법인명','학원명','캠퍼스명','건물명','층수','운용상태','비고'],
+    rows:[]},
+  // 도메인 — 관리자 비밀번호는 보안상 저장하지 않음(공개 저장소·공개키 구조)
+  domain:{label:'도메인',tc:'tg-domain',icon:'🌐',color:'#1e40af',dbTable:'domain',
+    headers:['no','법인명','업체명','도메인명','사용상태','만료일','비용','신청아이디','관리자아이디','비고'],
     rows:[]}
 };
 
@@ -1777,7 +1783,7 @@ let curType=null, editId=null, editOld=null;
 let curUser=null;   // 로그인 사용자 {name, role, title}
 let HIST=JSON.parse(localStorage.getItem('ah')||'[]');
 
-const TYPE_PFX={lease:'LC',tangible:'FA',intangible:'IA',rental:'RT',insurance:'IN'};
+const TYPE_PFX={lease:'LC',tangible:'FA',intangible:'IA',rental:'RT',insurance:'IN',domain:'DM'};
 const CAT_PFX={'노트북':'PC','모니터':'MN','복합기':'PR','AV장비':'AV','정수기':'WP','공기청정기':'AP','커피머신':'CF','화재보험':'FI','배상책임':'LI','단체보험':'GI','자동차보험':'CA'};
 
 function genCode(type,row){
@@ -2227,6 +2233,7 @@ async function loadAlertsFromServer() {
     { table:'rental',     nameCol:'렌탈품목', dateCol:'계약종료일', label:'렌탈자산',   tc:'tg-rental' },
     { table:'intangible', nameCol:'상품명',   dateCol:'만료일',     label:'무형자산',   tc:'tg-intangible' },
     { table:'insurance',  nameCol:'보험사',   dateCol:'만기일',     label:'보험',       tc:'tg-insurance' },
+    { table:'domain',     nameCol:'도메인명', dateCol:'만료일',     label:'도메인',     tc:'tg-domain' },
   ];
   ALERTS.length = 0;
   for(const c of checks){
@@ -2252,6 +2259,10 @@ async function loadAlertsFromServer() {
             detail = parts.join(' · ');
           } else if(c.table === 'insurance') {
             const parts = [r['종류'], r['학원명']||r['캠퍼스명']].filter(Boolean);
+            detail = parts.join(' · ');
+          } else if(c.table === 'domain') {
+            if(['해지','미사용'].includes(r['사용상태'])) return;   // 해지·미사용 도메인은 만료 알림 제외
+            const parts = [r['업체명'], r['법인명']].filter(Boolean);
             detail = parts.join(' · ');
           }
           ALERTS.push({
@@ -2306,7 +2317,7 @@ let pageStack = [];
 
 const PAGE_LABELS = {
   dash:'전체 대시보드', lease:'임대차계약', tangible:'유형자산',
-  intangible:'무형자산', rental:'렌탈자산', insurance:'보험',
+  intangible:'무형자산', rental:'렌탈자산', insurance:'보험', domain:'도메인',
   history:'이동·변경 이력', cost:'비용 관별배분', 'cost-history':'비용 누적 관리',
   qrscan:'QR 현장 스캔', campus:'캠퍼스 전체 현황'
 };
@@ -3601,6 +3612,8 @@ async function loadAsset(type){
   document.getElementById('aEy').textContent = 'Asset Management · ' + d.label;
   document.getElementById('aT').textContent  = d.icon + ' ' + d.label;
   document.getElementById('aS').textContent  = '불러오는 중...';
+  // 도메인은 QR·반납 개념이 없음 → 해당 버튼 숨김
+  ['btnBulkQR','btnShowReturned'].forEach(i=>{ const el=document.getElementById(i); if(el) el.style.display = type==='domain' ? 'none' : ''; });
 
   // Supabase에서 데이터 로드
   if(d.dbTable && typeof sbSelect === 'function'){
@@ -3621,7 +3634,7 @@ async function loadAsset(type){
     {lb:'총 등록',   v:d.rows.length,                                 c:d.color},
     {lb:'만료 예정', v:ALERTS.filter(a=>a.type===d.label).length,     c:'#c0392b'},
     {lb:'이동 이력', v:hc,                                             c:'#0f2d5c'},
-    {lb:'정상',      v:d.rows.filter(r=>(r['상태']||r['운용상태'])==='사용중').length, c:'#1a6a3a'},
+    {lb:'정상',      v:d.rows.filter(r=>(r['상태']||r['운용상태']||r['사용상태'])==='사용중').length, c:'#1a6a3a'},
   ].map(s => `<div style="background:#fff;padding:16px 18px;position:relative">
     <div style="position:absolute;bottom:0;left:0;right:0;height:2px;background:${s.c}"></div>
     <div style="font-size:9px;letter-spacing:1.5px;text-transform:uppercase;color:var(--text3);margin-bottom:7px">${s.lb}</div>
@@ -3739,6 +3752,7 @@ function renderATable(d, rows, groupByCat=false) {
         '자산코드':90, '비고':80, '확인여부':80,
         '법인명':80, '지역':60, '분류':70, '렌탈품목':90,
         '업체명':80, '학원명':80, '사업부':70, '브랜드':70,
+        '도메인명':170, '사용상태':75, '만료일':95, '비용':80, '신청아이디':110, '관리자아이디':110,
       };
       d.headers.forEach(h => {
         const col = document.createElement('col');
@@ -3906,7 +3920,7 @@ function buildRow(row, d, today, DKW) {
   }).join('')}
   <td><div style="display:flex;gap:5px">
     <button class="btn btn-out btn-sm" onclick="openModal(${row._id})">수정</button>
-    <button class="btn btn-ghost btn-sm" onclick="openQR(${row._id})" title="QR 출력">QR</button>
+    ${curType==='domain' ? `<button class="btn btn-danger btn-sm" onclick="delItem(${row._id})">삭제</button>` : `<button class="btn btn-ghost btn-sm" onclick="openQR(${row._id})" title="QR 출력">QR</button>
     ${(row['상태']||'운영중')==='반납'
       ? `<button class="btn btn-ghost btn-sm" onclick="restoreItem(${row._id})" style="color:#3a6a3a;border-color:#a7f3d0" title="반납 취소">↩ 운영중</button>`
       : row['예약반납일']
@@ -3916,7 +3930,7 @@ function buildRow(row, d, today, DKW) {
         : `<button class="btn btn-ghost btn-sm" onclick="returnItem(${row._id})" style="color:#c8a96e;border-color:#e5d5a8" title="반납 처리">반납</button>
            <button class="btn btn-ghost btn-sm" onclick="scheduleReturn(${row._id})" style="color:#7c3aed;border-color:#c4b5fd;font-size:10px" title="예약반납 등록">📅예약</button>
            <button class="btn btn-danger btn-sm" onclick="delItem(${row._id})">삭제</button>`
-    }
+    }`}
   </div></td></tr>`;
 }
 
@@ -4037,7 +4051,7 @@ function toggleColFilter() {
   if(!d) return;
 
   // 필터 제외 — 숫자/장문/의미없는 값만 제외 (상세주소 포함)
-  const EXCLUDE = ['no','보증금','전용평수','임차료','월렌탈료','월청구금액','보험료','sn','시리얼','모델명','비고','파일첨부','자산코드','증권번호','mu_code','회선서비스번호','관리번호'];
+  const EXCLUDE = ['no','보증금','전용평수','임차료','월렌탈료','월청구금액','보험료','sn','시리얼','모델명','비고','파일첨부','자산코드','증권번호','mu_code','회선서비스번호','관리번호','신청아이디','관리자아이디'];
   const filterCols = d.headers.filter(h => !EXCLUDE.includes(h));
 
   panel.innerHTML = `
@@ -5798,6 +5812,12 @@ function openModal(id=null){
       const normalized = fmtDate(v);
       v = /^\d{4}-\d{2}-\d{2}$/.test(normalized) ? normalized : '';
     }
+    // ── 도메인: 사용상태 선택형 ──
+    if(curType==='domain' && h==='사용상태'){
+      const opts=['사용중','만료예정','해지','미사용'];
+      const cur = v || '사용중';
+      return `<div class="fg"><label>${h}</label><select id="mf-idx-${idx}" data-col="${h}">${opts.map(o=>`<option ${o===cur?'selected':''}>${o}</option>`).join('')}${opts.includes(cur)?'':`<option selected>${cur}</option>`}</select></div>`;
+    }
     // ★ 인덱스 기반 id 사용 (한글 id 문제 완전 해결)
     return `<div class="fg"><label>${h}${isNo&&!id?' <span style="font-size:9px;color:var(--gold)">(자동)</span>':''}</label><input type="${isDt?'date':'text'}" id="mf-idx-${idx}" data-col="${h}" value="${v}" placeholder="${h}" ${isNo&&!id?'style="background:var(--cream2);color:var(--text3)" readonly':''}>  </div>`;
   }).join('')+`
@@ -5821,7 +5841,7 @@ function closeMoBg(e,id){if(e.target===document.getElementById(id))closeMo(id);}
 async function saveItem(){
   const d = SAMPLE[curType];
   // ★ 이력에 쓸 자산명 컬럼 — headers[0]은 'no'라 숫자가 찍히던 문제 수정
-  const nameCol = d.headers.find(h => ['자산명','렌탈품목','계약명','상품명','보험사','품목명','건물명'].includes(h)) || d.headers[1] || d.headers[0];
+  const nameCol = d.headers.find(h => ['자산명','렌탈품목','계약명','상품명','보험사','도메인명','품목명','건물명'].includes(h)) || d.headers[1] || d.headers[0];
   const newRow = {_id: editId||(Math.max(0,...d.rows.map(r=>r._id))+1)};
 
   // 인덱스 기반으로 값 수집 (한글 id 문제 해결)
@@ -6046,7 +6066,7 @@ function buildAssetNameMap(){
   const m = {};
   Object.entries(SAMPLE).forEach(([type, d]) => {
     if(!d || !Array.isArray(d.rows) || !d.headers) return;
-    const nameCol = d.headers.find(h => ['자산명','렌탈품목','계약명','상품명','보험사','품목명','건물명'].includes(h));
+    const nameCol = d.headers.find(h => ['자산명','렌탈품목','계약명','상품명','보험사','도메인명','품목명','건물명'].includes(h));
     if(!nameCol) return;
     d.rows.forEach(r => {
       const nm = String(r[nameCol] || '').trim();
@@ -6088,7 +6108,7 @@ function hRowHTML(h){
   const ts=new Date(h.ts);
   const ds=ts.toLocaleDateString('ko-KR',{month:'2-digit',day:'2-digit'});
   const tm=ts.toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'});
-  const tc={임대차계약:'tg-lease',유형자산:'tg-tangible',무형자산:'tg-intangible',렌탈자산:'tg-rental',보험:'tg-insurance'}[h.assetType]||'tg-lease';
+  const tc={임대차계약:'tg-lease',유형자산:'tg-tangible',무형자산:'tg-intangible',렌탈자산:'tg-rental',보험:'tg-insurance',도메인:'tg-domain'}[h.assetType]||'tg-lease';
   const sc=h.source==='QR스캔'?'src-scan':'src-dash';
   // 자산유형별 식별 정보 구성
   let assetLabel = assetNameOf(h);
@@ -6242,7 +6262,7 @@ function openHistDetail(id){
   const d = new Date(h.ts);
   const when = isNaN(d) ? (h.ts||'—')
     : d.toLocaleString('ko-KR',{year:'numeric',month:'long',day:'numeric',weekday:'short',hour:'2-digit',minute:'2-digit',second:'2-digit'});
-  const tc = {임대차계약:'tg-lease',유형자산:'tg-tangible',무형자산:'tg-intangible',렌탈자산:'tg-rental',보험:'tg-insurance'}[h.assetType]||'tg-lease';
+  const tc = {임대차계약:'tg-lease',유형자산:'tg-tangible',무형자산:'tg-intangible',렌탈자산:'tg-rental',보험:'tg-insurance',도메인:'tg-domain'}[h.assetType]||'tg-lease';
   document.getElementById('histDetailTitle').innerHTML =
     `<span class="tag ${tc}" style="margin-right:8px;vertical-align:2px">${esc(h.assetType||'—')}</span>${esc(assetNameOf(h))}`;
   // 표 행 헬퍼
