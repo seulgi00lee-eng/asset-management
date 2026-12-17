@@ -2423,11 +2423,11 @@ function onCostBaseYMChange(){
   const rep = document.getElementById('costScopeReport');
   if(rep) rep.style.display = 'none';           // 기준월이 바뀌면 이전 리포트는 무효
   // 기준월에 종속된 데이터(지역비용·추가비용) 재로드
-  try { loadRegionCosts(); loadAdditionalCostMap(); _draftSeen = null; renderDraftBanner(); } catch(e) {}
+  try { loadAdditionalCostMap(); _draftSeen = null; syncCostDraft(); } catch(e) {}
 }
 async function initCostPage(){
   initCostBaseYM();
-  setTimeout(() => { try { loadPendingApprovals(); renderDraftBanner(); } catch(e) {} }, 300);
+  setTimeout(() => { try { loadPendingApprovals(); } catch(e) {} }, 300);
   const typeEl = document.getElementById('costPeriodType');
   const selEl  = document.getElementById('costPeriod');
   const bdgEl  = document.getElementById('costPeriodBadge');
@@ -2453,8 +2453,8 @@ async function initCostPage(){
 
   // 추가비용 Supabase에서 로드
   loadAdditionalCostMap();
-  // 지역별 비용 로드
-  loadRegionCosts();
+  // 지역별 비용 로드 + 마지막 작업본 자동 이어열기
+  syncCostDraft();
 }
 
 function initCostPeriod(){
@@ -7577,6 +7577,21 @@ async function fetchSharedDraft(ym) {
   return (data && data.length) ? _draftUnpack(data[0]) : null;
 }
 
+// 공유본 기록 (마감월당 1건 — 저장할 때마다 '마지막 작업본'으로 갱신)
+async function _writeDraft(ym, rows) {
+  const now = new Date().toISOString();
+  await _supa.from('cost_draft').delete().eq('user_id', DRAFT_KEY(ym));
+  const { error } = await _supa.from('cost_draft').insert({
+    user_id: DRAFT_KEY(ym),
+    year_month: ym,
+    region_costs: { v: 2, rows, invRec: _invRec || null, savedBy: _draftUser(), savedAt: now },
+    saved_at: now
+  });
+  if(error) throw error;
+  _draftSeen = now;
+  return now;
+}
+
 async function saveDraftCost() {
   const ym = getCurYearMonth();
   const valid = regionCostData.filter(d => d.region);
@@ -7584,30 +7599,64 @@ async function saveDraftCost() {
 
   setLoading(true);
   try {
-    // 덮어쓰기 경고: 내가 본 이후 다른 사람이 저장한 공유본이 있으면 확인
+    // 덮어쓰기 경고: 내가 화면에 연 이후 '다른 사람'이 새로 저장한 경우만 확인 (본인 재저장은 경고 없이 갱신)
     const cur = await fetchSharedDraft(ym);
     const me = _draftUser();
     if(cur && cur.savedBy && cur.savedBy !== me && cur.savedAt !== _draftSeen) {
       setLoading(false);
-      if(!confirm(`⚠️ ${cur.savedBy}님이 ${_draftTime(cur.savedAt)}에 저장한 ${ym} 임시저장본이 있습니다.\n\n내 화면 내용으로 덮어쓸까요?\n(취소 후 [📂 불러오기]로 최신본을 먼저 확인하는 것을 권장합니다)`)) return;
+      if(!confirm(`⚠️ ${cur.savedBy}님이 ${_draftTime(cur.savedAt)}에 저장한 ${ym} 작업본이 있습니다.\n\n내 화면 내용으로 덮어쓸까요?\n(취소 후 [📂 불러오기]로 최신본을 먼저 확인하는 것을 권장합니다)`)) return;
       setLoading(true);
     }
-    const now = new Date().toISOString();
-    await _supa.from('cost_draft').delete().eq('user_id', DRAFT_KEY(ym));
-    const { error } = await _supa.from('cost_draft').insert({
-      user_id: DRAFT_KEY(ym),
-      year_month: ym,
-      region_costs: { v: 2, rows: valid, invRec: _invRec || null, savedBy: me, savedAt: now },
-      saved_at: now
-    });
-    if(error) throw error;
-    _draftSeen = now;
-    showToast(`📌 임시저장 완료 — 팀 전체 공유 (${ym} · 지역 ${valid.length}건${_invRec ? ' · 명세서 대조 포함' : ''})`);
+    await _writeDraft(ym, valid);
+    showToast(`📌 임시저장 완료 — ${ym} 마지막 작업본 갱신 (지역 ${valid.length}건${_invRec ? ' · 명세서 대조 포함' : ''})`);
     renderDraftBanner(ym);
   } catch(e) {
     showToast('❌ 임시저장 실패: ' + e.message);
   }
   setLoading(false);
+}
+
+// 작업본을 화면에 적용 + 배분 계산까지 실행 (작업자와 같은 화면)
+async function _applyDraft(draft) {
+  regionCostData = (draft.rows || []).map(d => ({
+    region: d.region || '',
+    LMS: Number(d.LMS) || 0,
+    캡스: Number(d.캡스) || 0,
+    청소용역: Number(d.청소용역) || 0,
+    청소용품: Number(d.청소용품) || 0,
+    정수기: Number(d.정수기) || 0,
+  }));
+  renderRegionCostRows();
+  _invRec = draft.invRec || null;
+  _draftSeen = draft.savedAt;
+  try { await runCostCalc(); } catch(e) { console.warn('작업본 적용 후 계산 실패:', e); }
+}
+
+// 화면 진입·기준월 변경 시: 확정본(cost_region)을 읽은 뒤, 마지막 임시저장본이 있으면 자동으로 이어서 열기
+let _draftSync = null;
+function syncCostDraft() {
+  const ym = getCurYearMonth();
+  if(_draftSync && _draftSync.ym === ym) return _draftSync.p;     // 중복 호출 방지
+  const p = (async () => {
+    try {
+      await loadRegionCosts();
+      const d = await fetchSharedDraft(ym);
+      if(ym !== getCurYearMonth()) return;                          // 도중에 기준월이 바뀜
+      if(d) {
+        if(d.savedAt === _draftSeen && typeof costResult !== 'undefined' && costResult.length) {
+          // 이미 보고 있던 같은 작업본 → 입력표만 복원, 재계산 생략
+          regionCostData = (d.rows || []).map(r => ({ ...r })); renderRegionCostRows();
+        } else {
+          await _applyDraft(d);
+          showToast(`📂 마지막 작업본을 이어서 열었습니다 — ${d.savedBy || ''} ${_draftTime(d.savedAt)} 저장`);
+        }
+      }
+      renderDraftBanner(ym);
+    } catch(e) { console.warn('작업본 동기화 실패:', e); }
+    finally { _draftSync = null; }
+  })();
+  _draftSync = { ym, p };
+  return p;
 }
 
 async function loadDraftCost(skipConfirm) {
@@ -7624,24 +7673,10 @@ async function loadDraftCost(skipConfirm) {
     }
     if(!draft) { showToast(`${ym} 임시저장본이 없습니다`); setLoading(false); return; }
     setLoading(false);
-    if(!skipConfirm && !confirm(`${ym} 임시저장본을 불러올까요?\n\n· 저장자: ${draft.savedBy || '—'}\n· 저장 시각: ${_draftTime(draft.savedAt)}\n\n현재 화면의 입력 내용은 덮어씁니다.`)) return;
+    if(!skipConfirm && !confirm(`${ym} 마지막 작업본을 불러올까요?\n\n· 저장자: ${draft.savedBy || '—'}\n· 저장 시각: ${_draftTime(draft.savedAt)}\n\n현재 화면의 입력 내용은 덮어씁니다.`)) return;
     setLoading(true);
-
-    regionCostData = (draft.rows || []).map(d => ({
-      region: d.region || '',
-      LMS: Number(d.LMS) || 0,
-      캡스: Number(d.캡스) || 0,
-      청소용역: Number(d.청소용역) || 0,
-      청소용품: Number(d.청소용품) || 0,
-      정수기: Number(d.정수기) || 0,
-    }));
-    renderRegionCostRows();
-    if(draft.invRec) _invRec = draft.invRec;
-    _draftSeen = draft.savedAt;
+    await _applyDraft(draft);
     setLoading(false);
-
-    // 작업자와 같은 화면이 되도록 배분 계산까지 자동 실행
-    try { await runCostCalc(); } catch(e) { console.warn('불러오기 후 계산 실패:', e); }
     showToast(`📂 ${draft.savedBy || ''}님 임시저장본 불러오기 완료 (${_draftTime(draft.savedAt)})`);
     renderDraftBanner(ym);
   } catch(e) {
@@ -7671,8 +7706,8 @@ async function renderDraftBanner(ym) {
   el.innerHTML = `
     <span style="font-size:16px">📌</span>
     <span style="font-size:12px;color:#3b2a6b">
-      <b>${esc(d.savedBy || '—')}</b>님이 <b style="font-family:var(--mono)">${_draftTime(d.savedAt)}</b>에 임시저장한
-      <b style="font-family:var(--mono)">${ym}</b> 마감 작업이 있습니다
+      <b style="font-family:var(--mono)">${ym}</b> 마지막 작업본 —
+      <b>${esc(d.savedBy || '—')}</b>님 <b style="font-family:var(--mono)">${_draftTime(d.savedAt)}</b> 저장
       <span style="color:#6b5fa8">(지역 ${(d.rows||[]).length}건${d.invRec ? ' · 명세서 대조 포함' : ''})</span>
       ${loaded ? '<span style="margin-left:6px;color:#065f46;font-weight:600">✓ 현재 화면에 반영됨</span>' : ''}
     </span>
@@ -7709,6 +7744,7 @@ async function saveRegionCosts() {
     }));
     const { error } = await _supa.from('cost_region').insert(inserts);
     if(error) throw error;
+    try { await _writeDraft(ym, valid); renderDraftBanner(ym); } catch(e) { console.warn('작업본 갱신 실패:', e); }
     await loadRegionCosts();
     showToast(`✅ ${valid.length}개 지역 비용 저장 완료 — 배분 계산 중...`);
     await runCostCalc();
